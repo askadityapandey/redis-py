@@ -92,7 +92,7 @@ jobs:
           set +e
           pytest tests/test_pubsub.py -k test_worker_closes_multidb_pubsub_without_healthy_database --protocol=2 -x > sync-health.log 2>&1
           sync_status=$?
-          pytest tests/test_asyncio/test_pubsub.py -k 'test_run_closes_current_pubsub_after_failover and True' --protocol=2 -x > async-health.log 2>&1
+          pytest tests/test_asyncio/test_pubsub.py -k test_run_closes_current_pubsub_after_failover --protocol=2 > async-health.log 2>&1
           async_status=$?
           set -e
           cat sync-health.log async-health.log
