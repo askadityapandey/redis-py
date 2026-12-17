@@ -1,0 +1,69 @@
+name: Validate PubSub error cleanup
+on:
+  push:
+    branches: [validation/pubsub-error-cleanup]
+permissions:
+  contents: read
+jobs:
+  redis:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 949b5a72ecfd57f5bad130db4f848dd05250d4f4
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.13'
+      - name: Install development requirements
+        run: |
+          pip install -r dev_requirements.txt
+          pip install -e '.[jwt]'
+      - name: Start repository Redis services
+        run: invoke devenv
+      - name: Wait for standalone and cluster
+        run: |
+          python - <<'PY'
+          import time, redis
+          deadline=time.monotonic()+180
+          while True:
+              try:
+                  with redis.Redis() as r:
+                      assert r.ping()
+                  with redis.RedisCluster(host='localhost',port=16379) as r:
+                      assert r.ping()
+                  break
+              except Exception:
+                  if time.monotonic()>deadline: raise
+                  time.sleep(1)
+          PY
+      - name: Reproduce worker connection leak
+        shell: bash
+        run: |
+          git restore --source=b0d80eb7efeea031bbab7fab35c56176410a1a81 -- redis/client.py
+          set +e
+          pytest tests/test_pubsub.py -k test_worker_closes_pubsub_after_error --protocol=2 -x > baseline.log 2>&1
+          status=$?
+          set -e
+          cat baseline.log
+          test "$status" -ne 0
+          grep -q 'failed worker retained its PubSub connection' baseline.log
+          git restore --source=949b5a72ecfd57f5bad130db4f848dd05250d4f4 -- redis/client.py
+      - name: Focused PubSub suites on RESP2 and RESP3, standalone and cluster
+        run: |
+          for protocol in 2 3; do
+            pytest tests/test_pubsub.py --protocol=$protocol -m 'not onlycluster'
+            pytest tests/test_pubsub.py --protocol=$protocol --redis-url=redis://localhost:16379/0 --redis-ssl-url=rediss://localhost:27379 -m 'not onlynoncluster'
+          done
+      - name: Full repository test suite
+        run: invoke tests
+      - name: All repository linters
+        run: invoke linters
+      - name: Redis service diagnostics
+        if: failure()
+        run: docker compose logs --tail 100
+      - name: Stop test services
+        if: always()
+        run: docker compose --profile all down
