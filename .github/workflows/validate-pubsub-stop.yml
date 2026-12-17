@@ -54,7 +54,7 @@ jobs:
       - name: Focused PubSub suites on RESP2 and RESP3, standalone and cluster
         run: |
           for protocol in 2 3; do
-            pytest tests/test_pubsub.py --protocol=$protocol
+            pytest tests/test_pubsub.py --protocol=$protocol -m 'not onlycluster'
             pytest tests/test_pubsub.py --protocol=$protocol --redis-url=redis://localhost:16379/0 --redis-ssl-url=rediss://localhost:27379 -m 'not onlynoncluster'
           done
       - name: Full repository test suite
