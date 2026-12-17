@@ -11,7 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: 8ce048d1b4f57de68bd535156bc6a322a6956df0
+          ref: a78c07ed108452efde43cf7e749c1ca2f9d6a6a0
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
@@ -52,7 +52,7 @@ jobs:
           cat baseline.log
           test "$status" -ne 0
           grep -q 'failed runner retained its PubSub connection' baseline.log
-          git restore --source=8ce048d1b4f57de68bd535156bc6a322a6956df0 -- redis/asyncio/client.py
+          git restore --source=a78c07ed108452efde43cf7e749c1ca2f9d6a6a0 -- redis/asyncio/client.py
       - name: Reproduce cleanup leak after dynamic MultiDB failover
         run: |
           git restore --source=938cf9892a89c3ad6c5c606be9b708f7514392c7 -- redis/asyncio/client.py
@@ -63,7 +63,18 @@ jobs:
           cat failover.log
           test "$status" -ne 0
           grep -q 'failed runner retained failover connection' failover.log
+          git restore --source=a78c07ed108452efde43cf7e749c1ca2f9d6a6a0 -- redis/asyncio/client.py
+      - name: Reproduce connection leak when reconnect setup fails
+        run: |
           git restore --source=8ce048d1b4f57de68bd535156bc6a322a6956df0 -- redis/asyncio/client.py
+          set +e
+          pytest tests/test_asyncio/test_pubsub.py -k test_run_closes_pubsub_after_reconnect_error --protocol=2 -x > reconnect.log 2>&1
+          status=$?
+          set -e
+          cat reconnect.log
+          test "$status" -ne 0
+          grep -q 'failed reconnect retained its PubSub connection' reconnect.log
+          git restore --source=a78c07ed108452efde43cf7e749c1ca2f9d6a6a0 -- redis/asyncio/client.py
       - name: MultiDB command routing and client tests
         run: pytest tests/test_asyncio/test_multidb/test_client.py tests/test_asyncio/test_multidb/test_command_executor.py
       - name: Focused PubSub suites on RESP2 and RESP3, standalone and cluster
