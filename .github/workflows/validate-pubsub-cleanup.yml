@@ -11,7 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: a78c07ed108452efde43cf7e749c1ca2f9d6a6a0
+          ref: d4ed59cd1d7771e5952a8d233bdced30d70308aa
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
@@ -44,7 +44,7 @@ jobs:
       - name: Reproduce asynchronous runner connection leak
         shell: bash
         run: |
-          git restore --source=949b5a72ecfd57f5bad130db4f848dd05250d4f4 -- redis/asyncio/client.py
+          git restore --source=949b5a72ecfd57f5bad130db4f848dd05250d4f4 -- redis/asyncio/client.py redis/asyncio/multidb/client.py redis/multidb/client.py
           set +e
           pytest tests/test_asyncio/test_pubsub.py -k test_run_closes_pubsub_after_error --protocol=2 -x > baseline.log 2>&1
           status=$?
@@ -52,10 +52,10 @@ jobs:
           cat baseline.log
           test "$status" -ne 0
           grep -q 'failed runner retained its PubSub connection' baseline.log
-          git restore --source=a78c07ed108452efde43cf7e749c1ca2f9d6a6a0 -- redis/asyncio/client.py
+          git restore --source=d4ed59cd1d7771e5952a8d233bdced30d70308aa -- redis/asyncio/client.py redis/asyncio/multidb/client.py redis/multidb/client.py
       - name: Reproduce cleanup leak after dynamic MultiDB failover
         run: |
-          git restore --source=938cf9892a89c3ad6c5c606be9b708f7514392c7 -- redis/asyncio/client.py
+          git restore --source=938cf9892a89c3ad6c5c606be9b708f7514392c7 -- redis/asyncio/client.py redis/asyncio/multidb/client.py redis/multidb/client.py
           set +e
           pytest tests/test_asyncio/test_pubsub.py -k test_run_closes_current_pubsub_after_failover --protocol=2 -x > failover.log 2>&1
           status=$?
@@ -63,10 +63,10 @@ jobs:
           cat failover.log
           test "$status" -ne 0
           grep -q 'failed runner retained failover connection' failover.log
-          git restore --source=a78c07ed108452efde43cf7e749c1ca2f9d6a6a0 -- redis/asyncio/client.py
+          git restore --source=d4ed59cd1d7771e5952a8d233bdced30d70308aa -- redis/asyncio/client.py redis/asyncio/multidb/client.py redis/multidb/client.py
       - name: Reproduce connection leak when reconnect setup fails
         run: |
-          git restore --source=8ce048d1b4f57de68bd535156bc6a322a6956df0 -- redis/asyncio/client.py
+          git restore --source=8ce048d1b4f57de68bd535156bc6a322a6956df0 -- redis/asyncio/client.py redis/asyncio/multidb/client.py redis/multidb/client.py
           set +e
           pytest tests/test_asyncio/test_pubsub.py -k test_run_closes_pubsub_after_reconnect_error --protocol=2 -x > reconnect.log 2>&1
           status=$?
@@ -74,9 +74,35 @@ jobs:
           cat reconnect.log
           test "$status" -ne 0
           grep -q 'failed reconnect retained its PubSub connection' reconnect.log
-          git restore --source=a78c07ed108452efde43cf7e749c1ca2f9d6a6a0 -- redis/asyncio/client.py
+          git restore --source=d4ed59cd1d7771e5952a8d233bdced30d70308aa -- redis/asyncio/client.py redis/asyncio/multidb/client.py redis/multidb/client.py
+      - name: Reproduce subscriptions lost during an executor reconnect retry
+        run: |
+          git restore --source=a78c07ed108452efde43cf7e749c1ca2f9d6a6a0 -- redis/asyncio/client.py redis/asyncio/multidb/client.py redis/multidb/client.py
+          set +e
+          pytest tests/test_asyncio/test_multidb/test_command_executor.py -k test_pubsub_reconnect_retry_preserves_subscriptions -x > retry-owner.log 2>&1
+          status=$?
+          set -e
+          cat retry-owner.log
+          test "$status" -ne 0
+          grep -q 'reconnect retry lost subscription handlers' retry-owner.log
+          git restore --source=d4ed59cd1d7771e5952a8d233bdced30d70308aa -- redis/asyncio/client.py redis/asyncio/multidb/client.py redis/multidb/client.py
+      - name: Reproduce health checks masking worker cleanup errors
+        run: |
+          git restore --source=a78c07ed108452efde43cf7e749c1ca2f9d6a6a0 -- redis/asyncio/client.py redis/asyncio/multidb/client.py redis/multidb/client.py
+          set +e
+          pytest tests/test_pubsub.py -k test_worker_closes_multidb_pubsub_without_healthy_database --protocol=2 -x > sync-health.log 2>&1
+          sync_status=$?
+          pytest tests/test_asyncio/test_pubsub.py -k 'test_run_closes_current_pubsub_after_failover and True' --protocol=2 -x > async-health.log 2>&1
+          async_status=$?
+          set -e
+          cat sync-health.log async-health.log
+          test "$sync_status" -ne 0
+          test "$async_status" -ne 0
+          grep -q 'TemporaryUnavailableException: no healthy database' sync-health.log
+          grep -q 'TemporaryUnavailableException: no healthy database' async-health.log
+          git restore --source=d4ed59cd1d7771e5952a8d233bdced30d70308aa -- redis/asyncio/client.py redis/asyncio/multidb/client.py redis/multidb/client.py
       - name: MultiDB command routing and client tests
-        run: pytest tests/test_asyncio/test_multidb/test_client.py tests/test_asyncio/test_multidb/test_command_executor.py
+        run: pytest tests/test_multidb/test_client.py tests/test_multidb/test_command_executor.py tests/test_asyncio/test_multidb/test_client.py tests/test_asyncio/test_multidb/test_command_executor.py
       - name: Focused PubSub suites on RESP2 and RESP3, standalone and cluster
         run: |
           for protocol in 2 3; do
