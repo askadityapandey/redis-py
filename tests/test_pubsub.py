@@ -2053,6 +2053,59 @@ class TestPubSubTimeouts:
 
 
 class TestPubSubWorkerThread:
+    @skip_if_server_version_lt("7.0.0")
+    @pytest.mark.parametrize("sleep_time", [5, None])
+    @pytest.mark.parametrize("sharded_pubsub", [False, True])
+    @pytest.mark.parametrize("unsubscribed", [False, True])
+    def test_stop_idle_worker_promptly(
+        self, r, sleep_time, sharded_pubsub, unsubscribed
+    ):
+        p = r.pubsub()
+        channel = "stop-worker-{idle}"
+        subscribe = p.ssubscribe if sharded_pubsub else p.subscribe
+        unsubscribe = p.sunsubscribe if sharded_pubsub else p.unsubscribe
+        getter_name = "get_sharded_message" if sharded_pubsub else "get_message"
+        getter = getattr(p, getter_name)
+        publish = r.spublish if sharded_pubsub else r.publish
+
+        def handler(message):
+            return None
+
+        thread = None
+        entered = threading.Event()
+
+        def observed_getter(**kwargs):
+            entered.set()
+            return getter(**kwargs)
+
+        try:
+            subscribe(**{channel: handler})
+            assert wait_for_message(p, timeout=5, func=getter) is not None
+            if unsubscribed:
+                unsubscribe(channel)
+                assert wait_for_message(p, timeout=5, func=getter) is not None
+                assert not p.subscribed
+            with mock.patch.object(p, getter_name, side_effect=observed_getter):
+                thread = p.run_in_thread(
+                    sleep_time=sleep_time, daemon=True, sharded_pubsub=sharded_pubsub
+                )
+                assert entered.wait(timeout=1)
+                started = time.monotonic()
+                thread.stop(timeout=0.75)
+                assert not thread.is_alive(), "idle worker did not notice stop"
+                assert time.monotonic() - started < 1
+            assert p.connection is None
+            assert not p.subscribed
+            if isinstance(p, ClusterPubSub):
+                assert p.node_pubsub_mapping == {}
+        finally:
+            if thread is not None and thread.is_alive():
+                # Wake either old blocking path so regression failures clean up.
+                subscribe(**{channel: handler})
+                publish(channel, "wake")
+                thread.stop(timeout=2)
+            p.close()
+
     @pytest.mark.skipif(
         platform.python_implementation() == "PyPy", reason="Pypy threading issue"
     )

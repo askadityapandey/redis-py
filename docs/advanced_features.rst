@@ -509,9 +509,10 @@ caller can use the thread.stop() method to shut down the event loop and
 thread. Behind the scenes, this is simply a wrapper around get_message()
 that runs in a separate thread, essentially creating a tiny non-blocking
 event loop for you. run_in_thread() takes an optional sleep_time
-argument: how long each iteration of the loop waits on the socket for a
-message, so an idle thread notices thread.stop() within that time. A handler
-that is still running, or a reconnect in progress, delays it;
+argument: the maximum time each iteration waits for a message. The worker
+caps that wait at 0.1 seconds (also when sleep_time is None), so an idle
+thread can notice thread.stop() promptly. A handler that is still running,
+or a reconnect in progress, delays it;
 thread.stop(timeout=...) bounds the wait.
 The default of 0 polls without waiting and keeps a CPU core busy.
 

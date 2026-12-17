@@ -127,6 +127,8 @@ NEVER_DECODE = "NEVER_DECODE"
 
 logger = logging.getLogger(__name__)
 
+_PUBSUB_WORKER_POLL_TIMEOUT = 0.1
+
 
 def is_debug_log_enabled():
     return logger.isEnabledFor(logging.DEBUG)
@@ -2041,7 +2043,11 @@ class PubSubWorkerThread(threading.Thread):
 
     def run(self) -> None:
         pubsub = self.pubsub
-        sleep_time = self.sleep_time
+        sleep_time = (
+            _PUBSUB_WORKER_POLL_TIMEOUT
+            if self.sleep_time is None
+            else min(self.sleep_time, _PUBSUB_WORKER_POLL_TIMEOUT)
+        )
         while self._running.is_set():
             try:
                 if not self.sharded_pubsub:
@@ -2061,8 +2067,9 @@ class PubSubWorkerThread(threading.Thread):
     def stop(self, timeout: Optional[float] = None) -> None:
         """Wait for the worker to finish after clearing the running flag.
 
-        timeout bounds that wait. None waits until the worker exits.
-        The wait is skipped when stop() runs on the worker thread.
+        Idle polling checks the running flag at least every 0.1 seconds.
+        timeout bounds the join, including a running handler or reconnect.
+        None waits until the worker exits. The join is skipped on the worker.
         """
         # trip the flag so the run loop exits. the run loop will
         # close the pubsub connection, which disconnects the socket
