@@ -11,7 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: 949b5a72ecfd57f5bad130db4f848dd05250d4f4
+          ref: 938cf9892a89c3ad6c5c606be9b708f7514392c7
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
@@ -39,28 +39,28 @@ jobs:
                   if time.monotonic()>deadline: raise
                   time.sleep(1)
           PY
-      - name: Reproduce worker connection leak
+      - name: All repository linters
+        run: invoke linters
+      - name: Reproduce asynchronous runner connection leak
         shell: bash
         run: |
-          git restore --source=b0d80eb7efeea031bbab7fab35c56176410a1a81 -- redis/client.py
+          git restore --source=949b5a72ecfd57f5bad130db4f848dd05250d4f4 -- redis/asyncio/client.py
           set +e
-          pytest tests/test_pubsub.py -k test_worker_closes_pubsub_after_error --protocol=2 -x > baseline.log 2>&1
+          pytest tests/test_asyncio/test_pubsub.py -k test_run_closes_pubsub_after_error --protocol=2 -x > baseline.log 2>&1
           status=$?
           set -e
           cat baseline.log
           test "$status" -ne 0
-          grep -q 'failed worker retained its PubSub connection' baseline.log
-          git restore --source=949b5a72ecfd57f5bad130db4f848dd05250d4f4 -- redis/client.py
+          grep -q 'failed runner retained its PubSub connection' baseline.log
+          git restore --source=938cf9892a89c3ad6c5c606be9b708f7514392c7 -- redis/asyncio/client.py
       - name: Focused PubSub suites on RESP2 and RESP3, standalone and cluster
         run: |
           for protocol in 2 3; do
-            pytest tests/test_pubsub.py --protocol=$protocol -m 'not onlycluster'
-            pytest tests/test_pubsub.py --protocol=$protocol --redis-url=redis://localhost:16379/0 --redis-ssl-url=rediss://localhost:27379 -m 'not onlynoncluster'
+            pytest tests/test_pubsub.py tests/test_asyncio/test_pubsub.py --protocol=$protocol -m 'not onlycluster'
+            pytest tests/test_pubsub.py tests/test_asyncio/test_pubsub.py --protocol=$protocol --redis-url=redis://localhost:16379/0 --redis-ssl-url=rediss://localhost:27379 -m 'not onlynoncluster'
           done
       - name: Full repository test suite
         run: invoke tests
-      - name: All repository linters
-        run: invoke linters
       - name: Redis service diagnostics
         if: failure()
         run: docker compose logs --tail 100
